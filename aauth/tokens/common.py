@@ -29,6 +29,24 @@ def check_server(value):
         raise TokenError("Invalid server identifier", error_code="invalid_jwt") from exc
 
 
+def single_audience(value):
+    """Return the audience of a token as one server identifier.
+
+    RFC 7519 Section 4.1.3 allows ``aud`` to be a string or an array of
+    strings. AAuth tokens name exactly one audience, so a string or an array
+    with exactly one string is accepted. Other arrays are rejected rather than
+    matched against the expected audience, so that a token minted for several
+    audiences is not silently accepted by one of them.
+    """
+    if isinstance(value, list):
+        if len(value) != 1:
+            raise TokenError(
+                "Token must name exactly one audience", error_code="invalid_jwt"
+            )
+        value = value[0]
+    return check_server(value)
+
+
 def check_hash(value):
     import re
 
@@ -90,7 +108,7 @@ def verify_token(
             token,
             _fetch_jwks(jwks_fetcher, p["iss"], p["dwk"], header.get("kid")) or {},
         )
-        check_server(p.get("aud"))
+        p = dict(p, aud=single_audience(p.get("aud")))
         if expected_aud and p["aud"] != expected_aud:
             raise TokenError("Audience mismatch", error_code="invalid_jwt")
         required = (
