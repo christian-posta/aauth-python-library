@@ -129,6 +129,13 @@ def verify_token(
             raise TokenError(
                 "PS-issued auth token ps must equal iss", error_code="invalid_jwt"
             )
+        if typ == "aa-person+jwt" and ("scope" in p or "account" in p):
+            # draft -11 §7.1.2: a person token MUST NOT contain scope or account.
+            raise TokenError(
+                "Person token must not contain scope or account",
+                token_type=typ,
+                error_code="invalid_jwt",
+            )
         if typ in ("aa-auth+jwt", "aa-person+jwt") and p["exp"] - p["iat"] > 3600:
             raise TokenError(
                 "Token lifetime exceeds one hour", error_code="invalid_jwt"
