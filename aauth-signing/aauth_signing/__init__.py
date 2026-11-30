@@ -29,7 +29,11 @@ from .signature_base import (
     calculate_content_digest,
 )
 from .signature_key import build_signature_key_header, parse_signature_key
-from .signature_input import build_signature_input_header, parse_signature_input
+from .signature_input import (
+    build_signature_input_header,
+    parse_signature_input,
+    signature_input_label,
+)
 from .signature import build_signature_header, parse_signature
 
 __all__ = [
@@ -54,6 +58,7 @@ __all__ = [
     # Signature-Input header (RFC 9421)
     "build_signature_input_header",
     "parse_signature_input",
+    "signature_input_label",
     # Signature header (RFC 9421)
     "build_signature_header",
     "parse_signature",

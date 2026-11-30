@@ -53,3 +53,24 @@ def parse_signature_input(header_value: str) -> tuple[List[str], Dict[str, Any]]
     if len(set(components)) != len(components):
         raise ValueError("Duplicate covered components")
     return components, dict(inner.params)
+
+
+def signature_input_label(header_value: str) -> str:
+    """Return the signature label used in a Signature-Input header.
+
+    The Signature-Key and Signature members with this label are the ones that
+    belong to the signature (draft-hardt-httpbis-signature-key Section 3).
+
+    Raises:
+        ValueError: If the header is invalid or does not have exactly one member
+    """
+    import http_sfv
+
+    fields = http_sfv.Dictionary()
+    try:
+        fields.parse(header_value.encode("ascii"))
+    except Exception as e:
+        raise ValueError("Invalid Signature-Input header") from e
+    if len(fields) != 1:
+        raise ValueError("Exactly one signature label is supported")
+    return next(iter(fields))

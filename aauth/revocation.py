@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from .signing.signer import sign_request
 from .signing.verifier import verify_signature
 from .signing.signature_key import parse_signature_key
+from .signing.signature_input import signature_input_label
 from .tokens.common import check_server
 from .errors import TokenError, SignatureError
 from .http.response import AAuthResponse
@@ -267,7 +268,10 @@ class RevocationManager:
     async def handle_request(self, method, target_uri, headers, body, jwks_fetcher):
         h = {k.lower(): v for k, v in headers.items()}
         try:
-            key = parse_signature_key(h.get("signature-key", ""))
+            key = parse_signature_key(
+                h.get("signature-key", ""),
+                label=signature_input_label(h.get("signature-input", "")),
+            )
             if method != "POST" or key["scheme"] != "jwks_uri":
                 raise SignatureError(
                     "Revocations require a signed server POST",

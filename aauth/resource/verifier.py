@@ -3,6 +3,7 @@
 from urllib.parse import urlsplit
 from ..signing.verifier import verify_signature
 from ..signing.signature_key import parse_signature_key
+from ..signing.signature_input import signature_input_label
 from ..tokens.common import verify_token, parse_jwt, check_server
 from ..keys.jwk import calculate_jwk_thumbprint
 from ..errors import AAuthError, SignatureError, TokenError
@@ -54,7 +55,10 @@ class RequestVerifier:
             if u.netloc not in self.canonical_authorities:
                 raise TokenError("Request authority is not canonical")
             resource = self.resource_id or check_server(u.scheme + "://" + u.netloc)
-            key = parse_signature_key(h.get("signature-key", ""))
+            key = parse_signature_key(
+                h.get("signature-key", ""),
+                label=signature_input_label(h.get("signature-input", "")),
+            )
             if key["scheme"] != "jwt":
                 raise SignatureError(
                     "AAuth agents must use jwt", error_code="unsupported_scheme"
