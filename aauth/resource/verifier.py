@@ -55,15 +55,22 @@ class RequestVerifier:
             if u.netloc not in self.canonical_authorities:
                 raise TokenError("Request authority is not canonical")
             resource = self.resource_id or check_server(u.scheme + "://" + u.netloc)
-            key = parse_signature_key(
-                h.get("signature-key", ""),
-                label=signature_input_label(h.get("signature-input", "")),
-            )
+            # A malformed or missing Signature-Key member is a signature
+            # error, not a token error (Signature-Key-09 §5.1).
+            try:
+                key = parse_signature_key(
+                    h.get("signature-key", ""),
+                    label=signature_input_label(h.get("signature-input", "")),
+                )
+            except ValueError as exc:
+                raise SignatureError(f"Invalid Signature-Key: {exc}") from exc
             if key["scheme"] != "jwt":
                 raise SignatureError(
                     "AAuth agents must use jwt", error_code="unsupported_scheme"
                 )
             tok = key["params"].get("jwt")
+            if not isinstance(tok, str) or not tok:
+                raise SignatureError("Signature-Key jwt scheme requires a jwt parameter")
             header, unverified = parse_jwt(tok)
             typ = header.get("typ")
             if typ not in ("aa-agent+jwt", "aa-person+jwt", "aa-auth+jwt"):
