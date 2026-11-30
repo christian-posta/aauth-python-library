@@ -136,6 +136,7 @@ def _sign_with_key(private_key, message: bytes) -> bytes:
         SECP384R1,
     )
     from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
     if isinstance(private_key, Ed25519PrivateKey):
         return private_key.sign(message)
@@ -143,6 +144,11 @@ def _sign_with_key(private_key, message: bytes) -> bytes:
     if isinstance(private_key, EllipticCurvePrivateKey):
         curve = private_key.curve
         hash_alg = hashes.SHA384() if isinstance(curve, SECP384R1) else hashes.SHA256()
-        return private_key.sign(message, ECDSA(hash_alg))
+        der = private_key.sign(message, ECDSA(hash_alg))
+        # RFC 9421 Section 3.3.4/3.3.5: the signature value is r || s, each
+        # left-padded to the curve size, not the DER encoding.
+        r, s = decode_dss_signature(der)
+        size = (curve.key_size + 7) // 8
+        return r.to_bytes(size, "big") + s.to_bytes(size, "big")
 
     raise ValueError(f"Unsupported private key type: {type(private_key)}")
