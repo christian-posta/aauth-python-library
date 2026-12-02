@@ -1,6 +1,5 @@
 """HTTP signature verification per RFC 9421 and draft-hardt-httpbis-signature-key-04."""
 
-import re
 import time
 import logging
 import hashlib
@@ -10,7 +9,7 @@ from typing import Dict, Any, Optional, Callable
 from urllib.parse import urlparse
 import jwt as pyjwt
 from .signature_key import parse_signature_key
-from .signature_input import parse_signature_input
+from .signature_input import parse_signature_input, signature_input_label
 from .signature import parse_signature
 from .signature_base import build_signature_base
 from .keys.jwk import jwk_to_public_key, calculate_jwk_thumbprint
@@ -103,20 +102,15 @@ def verify_signature(
             return False
 
         # Parse Signature-Key
-        parsed_key = parse_signature_key(signature_key_header)
+        # The label in Signature-Input selects the Signature-Key and Signature
+        # members that belong to this signature (SIG-KEY §3). Other members
+        # of Signature-Key, if any, are ignored.
+        label = signature_input_label(signature_input_header)
+        if not _has_member(signature_key_header, label):
+            return False
+        parsed_key = parse_signature_key(signature_key_header, label=label)
         scheme = parsed_key["scheme"]
         params = parsed_key["params"]
-        label = parsed_key["label"]
-
-        # Verify label consistency across all three headers (SIG-KEY §3.1)
-        label_match = re.match(r"(\w+)=", signature_input_header)
-        sig_label_match = re.match(r"(\w+)=", signature_header)
-
-        if not (label_match and sig_label_match):
-            return False
-
-        if not (label_match.group(1) == sig_label_match.group(1) == label):
-            return False
 
         # --- Extract public key based on scheme ---
 
@@ -251,8 +245,12 @@ def verify_signature(
 
         logger.debug(f"VERIFIER: Signature base length: {len(signature_base)} bytes")
 
-        # Parse signature
-        signature_bytes = parse_signature(signature_header, label=label)
+        # Parse signature; a Signature header without a member for this
+        # label, or with an unreadable value, does not verify.
+        try:
+            signature_bytes = parse_signature(signature_header, label=label)
+        except ValueError:
+            return False
 
         # Verify signature
         try:
@@ -278,6 +276,22 @@ def verify_signature(
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+def _has_member(header_value: str, label: str) -> bool:
+    """Return False only if *header_value* is a Dictionary without *label*.
+
+    Headers that do not parse as a Dictionary return True so that the
+    header-specific parser reports the format error, as before.
+    """
+    import http_sfv
+
+    fields = http_sfv.Dictionary()
+    try:
+        fields.parse(header_value.encode("ascii"))
+    except Exception:
+        return True
+    return label in fields
 
 
 def _fetch_jwks(
