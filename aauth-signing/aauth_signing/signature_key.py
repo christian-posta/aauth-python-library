@@ -8,7 +8,7 @@ Supports schemes per draft-hardt-httpbis-signature-key:
 """
 
 import re
-from typing import Dict, Any, List, Tuple
+from typing import Dict, Any, List, Optional, Tuple
 from .keys.jwk import public_key_to_jwk
 
 
@@ -102,64 +102,6 @@ def build_signature_key_header(
     raise ValueError(f"Unknown signature scheme: {sig_scheme}")
 
 
-def _parse_sf_parameters(param_str: str) -> Dict[str, str]:
-    """Parse RFC 8941 Item parameters after the scheme token (leading `;` optional)."""
-    params: Dict[str, str] = {}
-    i = 0
-    n = len(param_str)
-    while i < n:
-        while i < n and param_str[i] in " \t;":
-            i += 1
-        if i >= n:
-            break
-        eq = param_str.find("=", i)
-        if eq == -1:
-            break
-        key = param_str[i:eq].strip()
-        i = eq + 1
-        if i >= n:
-            params[key] = ""
-            break
-        if param_str[i] == '"':
-            i += 1
-            buf: List[str] = []
-            while i < n:
-                c = param_str[i]
-                if c == "\\" and i + 1 < n:
-                    buf.append(param_str[i + 1])
-                    i += 2
-                    continue
-                if c == '"':
-                    i += 1
-                    break
-                buf.append(c)
-                i += 1
-            params[key] = "".join(buf)
-        else:
-            start = i
-            while i < n and param_str[i] != ";":
-                i += 1
-            params[key] = param_str[start:i].strip()
-    return params
-
-
-def _parse_dictionary_item_form(label: str, rest: str) -> Dict[str, Any]:
-    """Parse ``label=scheme;k=v;...`` (draft-hardt-httpbis-signature-key §3)."""
-    rest = rest.strip()
-    if not rest:
-        raise ValueError("Missing scheme in Signature-Key")
-    semicolon = rest.find(";")
-    if semicolon == -1:
-        scheme, param_str = rest, ""
-    else:
-        scheme = rest[:semicolon].strip()
-        param_str = rest[semicolon + 1 :]
-    if not scheme:
-        raise ValueError("Missing scheme in Signature-Key")
-    params = _parse_sf_parameters(param_str)
-    return {"scheme": scheme, "params": params, "label": label}
-
-
 def _parse_inner_list_legacy(label: str, inner_content: str) -> Dict[str, Any]:
     """Parse legacy ``label=(scheme=hwk kty="..." ...)`` format for compatibility."""
     params: Dict[str, str] = {}
@@ -177,32 +119,68 @@ def _parse_inner_list_legacy(label: str, inner_content: str) -> Dict[str, Any]:
     return {"scheme": scheme, "params": params, "label": label}
 
 
-def parse_signature_key(header_value: str) -> Dict[str, Any]:
+def _sf_param_value(value: Any) -> Any:
+    """Return an RFC 8941 parameter value as a plain Python value."""
+    import http_sfv
+
+    if isinstance(value, http_sfv.Token):
+        return str(value)
+    return value
+
+
+def _parse_structured(header_value: str, label: Optional[str]) -> Dict[str, Any]:
+    """Parse the header as an RFC 8941 Dictionary and select one member."""
+    import http_sfv
+
+    field = http_sfv.Dictionary()
+    try:
+        field.parse(header_value.encode("ascii"))
+    except Exception as e:
+        raise ValueError(f"Invalid Signature-Key format: {header_value}") from e
+    if not field:
+        raise ValueError("Empty Signature-Key header")
+    if label is None:
+        label = next(iter(field))
+    elif label not in field:
+        raise ValueError(f"Signature-Key has no member labelled {label}")
+    member = field[label]
+    if isinstance(member, http_sfv.InnerList):
+        raise ValueError(f"Signature-Key member {label} is an inner list")
+    if not isinstance(member.value, http_sfv.Token):
+        raise ValueError(f"Signature-Key member {label} scheme must be a token")
+    params = {name: _sf_param_value(v) for name, v in member.params.items()}
+    return {"scheme": str(member.value), "params": params, "label": label}
+
+
+def parse_signature_key(
+    header_value: str, label: Optional[str] = None
+) -> Dict[str, Any]:
     """Parse Signature-Key header value (RFC 8941 Structured Fields Dictionary).
 
-    Supports any label (sig, sig1, etc.) - the label is extracted but not validated here.
+    The header may carry several members, one per signature label
+    (draft-hardt-httpbis-signature-key Section 3). When *label* is given, the
+    member with that label is returned; it must match the label used in
+    Signature-Input and Signature. Without *label* the first member is
+    returned, as in earlier versions.
 
     Accepts the spec form ``label=scheme;param="value";...`` and the legacy
     inner-list form ``label=(scheme=hwk ...)`` emitted by older library versions.
 
     Args:
         header_value: Signature-Key header value
+        label: Signature label to select, normally taken from Signature-Input
 
     Returns:
         Dictionary with keys: scheme, params, label
 
     Raises:
-        ValueError: If header format is invalid
+        ValueError: If the header is invalid, the label is missing, or the
+            scheme is not a token
     """
     header_value = header_value.strip()
-    match = re.match(r"^([\w]+)=(.*)$", header_value, re.DOTALL)
-    if not match:
-        raise ValueError(f"Invalid Signature-Key format: {header_value}")
-
-    label = match.group(1)
-    rest = match.group(2).strip()
-
-    if rest.startswith("(") and rest.endswith(")"):
-        return _parse_inner_list_legacy(label, rest[1:-1])
-
-    return _parse_dictionary_item_form(label, rest)
+    legacy = re.match(r"^(\w+)=\((.*)\)$", header_value, re.DOTALL)
+    if legacy and "scheme=" in legacy.group(2):
+        if label is not None and legacy.group(1) != label:
+            raise ValueError(f"Signature-Key has no member labelled {label}")
+        return _parse_inner_list_legacy(legacy.group(1), legacy.group(2))
+    return _parse_structured(header_value, label)
