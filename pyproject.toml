@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aauth"
-version = "0.5.0"
+version = "0.6.0"
 description = "AAuth protocol implementation for Python"
 readme = "README.md"
 requires-python = ">=3.9"
 license = {file = "LICENSE"}
 dependencies = [
-    "aauth-signing>=0.2.0",
+    "aauth-signing>=0.3.0",
     "cryptography>=41.0.0",
     "PyJWT>=2.8.0",
     "httpx>=0.25.0",
@@ -30,6 +30,10 @@ classifiers = [
     "Programming Language :: Python :: Implementation :: CPython",
     "Programming Language :: Python :: Implementation :: PyPy",
 ]
+
+[project.urls]
+Repository = "https://github.com/christian-posta/aauth-python-library"
+Changelog = "https://github.com/christian-posta/aauth-python-library/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = [

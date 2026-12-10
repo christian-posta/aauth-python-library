@@ -1,6 +1,6 @@
 """AAuth - Agent Authentication Protocol implementation for Python."""
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
 # Errors and error codes
 from .errors import (
